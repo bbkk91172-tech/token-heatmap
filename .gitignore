@@ -1,0 +1,38 @@
+# Dependencies and build outputs
+node_modules/
+dist/
+coverage/
+src-tauri/target/
+src-tauri/gen/
+*.exe
+*.dll
+*.msi
+*.pdb
+*.zip
+
+# Local settings, logs and usage data
+.env
+.env.*
+!.env.example
+*.local
+*.log
+*.db
+*.db-*
+*.sqlite
+*.sqlite3
+*.sqlite-*
+*.sqlite3-*
+*.jsonl
+*.pem
+*.key
+*.pfx
+*.p12
+.token-heatmap/
+
+# Editor and operating system files
+.idea/
+.vscode/
+*.tsbuildinfo
+.DS_Store
+Thumbs.db
+Desktop.ini

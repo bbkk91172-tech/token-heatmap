@@ -1,0 +1,234 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --success: #16a34a;
+    --success-text: #15803d;
+    --success-soft: #e8f7ee;
+    --warning: #d97706;
+    --warning-text: #b45309;
+    --warning-soft: #fef3c7;
+    --danger: #dc2626;
+    --danger-text: #b91c1c;
+    --danger-soft: #fee2e2;
+
+    --overlay: rgba(9, 9, 11, 0.36);
+    --shadow-sm: 0 1px 2px rgba(16, 24, 40, 0.06);
+    --shadow-md:
+      0 4px 12px rgba(16, 24, 40, 0.08), 0 1px 3px rgba(16, 24, 40, 0.06);
+    --shadow-lg:
+      0 20px 40px rgba(16, 24, 40, 0.14), 0 4px 12px rgba(16, 24, 40, 0.08);
+  }
+
+  .dark {
+    --success: #4ade80;
+    --success-text: #4ade80;
+    --success-soft: rgba(74, 222, 128, 0.12);
+    --warning: #fbbf24;
+    --warning-text: #fcd34d;
+    --warning-soft: rgba(251, 191, 36, 0.12);
+    --danger: #f87171;
+    --danger-text: #fca5a5;
+    --danger-soft: rgba(248, 113, 113, 0.14);
+
+    --overlay: rgba(0, 0, 0, 0.62);
+    --shadow-sm:
+      0 0 0 1px rgba(255, 255, 255, 0.06), 0 1px 2px rgba(0, 0, 0, 0.4);
+    --shadow-md: 0 6px 16px rgba(0, 0, 0, 0.45), 0 1px 3px rgba(0, 0, 0, 0.4);
+    --shadow-lg: 0 20px 40px rgba(0, 0, 0, 0.55), 0 4px 12px rgba(0, 0, 0, 0.4);
+  }
+
+  * {
+    box-sizing: border-box;
+    border-color: var(--line);
+  }
+
+  html {
+    font-family:
+      "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI",
+      "Microsoft YaHei", "PingFang SC", -apple-system, BlinkMacSystemFont,
+      system-ui, sans-serif;
+    line-height: 1.5;
+    color-scheme: light;
+    overscroll-behavior: none;
+  }
+
+  html.dark {
+    color-scheme: dark;
+  }
+
+  body {
+    margin: 0;
+    padding: 0;
+    font-size: 13px;
+    background-color: var(--bg-app);
+    color: var(--text-1);
+    user-select: none;
+    -webkit-user-select: none;
+    overflow: hidden;
+  }
+
+  input,
+  textarea,
+  [data-selectable="true"] {
+    user-select: text;
+    -webkit-user-select: text;
+  }
+}
+
+.theme-switching *,
+.theme-switching *::before,
+.theme-switching *::after {
+  transition: none !important;
+}
+
+/* Custom thin scrollbars for WebView2 */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track,
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  border: 2px solid transparent;
+  border-radius: 9999px;
+  background-clip: padding-box;
+  background-color: var(--border-strong);
+}
+
+::-webkit-scrollbar-thumb:hover,
+::-webkit-scrollbar-thumb:active {
+  border-width: 1px;
+  background-color: var(--text-3);
+}
+
+/* Usage date-range picker container query */
+.usage-range-popover {
+  container-type: inline-size;
+}
+
+@container (min-width: 500px) {
+  .usage-range-layout {
+    flex-direction: row;
+  }
+
+  .usage-range-fields {
+    width: 248px;
+    flex: none;
+  }
+
+  .usage-range-calendar {
+    min-width: 0;
+    flex: 1 1 0%;
+  }
+}
+
+/* Subtle popover / dialog entrance animation */
+@keyframes surface-fade-in {
+  from {
+    opacity: 0;
+    transform: translateY(3px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.animate-surface-in {
+  animation: surface-fade-in 140ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@layer utilities {
+  .bg-app {
+    background-color: var(--bg-app);
+  }
+  .bg-titlebar {
+    background-color: var(--bg-titlebar);
+  }
+  .bg-surface {
+    background-color: var(--bg-card);
+  }
+  .bg-subtle {
+    background-color: var(--bg-subtle);
+  }
+  .bg-selected {
+    background-color: var(--bg-selected);
+  }
+  .bg-heat-0 {
+    background-color: var(--heat-0);
+  }
+  .bg-action {
+    background-color: var(--action-bg);
+  }
+  .bg-action-soft {
+    background-color: var(--action-soft);
+  }
+  .bg-chart-usage {
+    background-color: var(--chart-usage);
+  }
+  .bg-success-soft {
+    background-color: var(--success-soft);
+  }
+  .bg-warning-soft {
+    background-color: var(--warning-soft);
+  }
+  .bg-danger-soft {
+    background-color: var(--danger-soft);
+  }
+
+  .text-fg-1 {
+    color: var(--text-1);
+  }
+  .text-fg-2 {
+    color: var(--text-2);
+  }
+  .text-fg-3 {
+    color: var(--text-3);
+  }
+  .text-action-fg {
+    color: var(--action-fg);
+  }
+  .text-action-text {
+    color: var(--action-text);
+  }
+  .text-success-text {
+    color: var(--success-text);
+  }
+  .text-warning-text {
+    color: var(--warning-text);
+  }
+  .text-danger-text {
+    color: var(--danger-text);
+  }
+
+  .border-strong {
+    border-color: var(--border-strong);
+  }
+  .border-action {
+    border-color: var(--action-bg);
+  }
+
+  .shadow-surface-sm {
+    box-shadow: var(--shadow-sm);
+  }
+  .shadow-surface-md {
+    box-shadow: var(--shadow-md);
+  }
+  .shadow-surface-lg {
+    box-shadow: var(--shadow-lg);
+  }
+
+  .no-scrollbar {
+    scrollbar-width: none;
+  }
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+}
