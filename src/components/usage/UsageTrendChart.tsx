@@ -1,4 +1,11 @@
-import { type ReactNode, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  type ReactNode,
+  useCallback,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { flushSync } from "react-dom";
 import {
   Area,
@@ -11,8 +18,9 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import { BarChart3, Grid3X3, Info, Loader2, TrendingUp } from "lucide-react";
+import { BarChart3, Grid3X3, Info, TrendingUp } from "lucide-react";
 import { useAppSettings } from "@/context/AppSettingsContext";
+import { usePrefersReducedMotion } from "@/hooks/usePrefersReducedMotion";
 import { useUsageFirstDate, useUsageTrends } from "@/lib/query/usage";
 import {
   chooseTrendBucketPlan,
@@ -475,6 +483,8 @@ function formatTrendRangeSummary(
     : `${rangeText} · ${plan.stepText}分段`;
 }
 
+const SKELETON_BAR_HEIGHTS = [34, 58, 42, 76, 62, 88, 52, 70, 44, 64, 82, 48] as const;
+
 export function UsageTrendChart({
   range,
   metric,
@@ -488,6 +498,7 @@ export function UsageTrendChart({
   onBackToHeatmap,
 }: UsageTrendChartProps) {
   const { money, moneyTick, rate } = useAppSettings();
+  const prefersReducedMotion = usePrefersReducedMotion();
   const [internalChartType, setInternalChartType] = useState<"bar" | "area">(
     "bar",
   );
@@ -503,7 +514,16 @@ export function UsageTrendChart({
     { enabled: isAllPreset },
   );
 
-  const resolved = resolveUsageRange(range);
+  // Anchor `resolved` to range identity so hover/UI re-renders never churn endDate or replay animations
+  const resolved = useMemo(
+    () => resolveUsageRange(range),
+    [
+      range.preset,
+      range.customStartDate,
+      range.customEndDate,
+      range.liveEndTime,
+    ],
+  );
   const endDate = resolved.endDate;
   const allStartTs = isAllPreset
     ? (parseLocalDateOnly(firstDateQuery.data) ?? endDate - 30 * 24 * 60 * 60)
@@ -651,11 +671,16 @@ export function UsageTrendChart({
   );
   const chartWidth = measuredWidth > 0 ? measuredWidth : 0;
 
-  const dataKey =
-    metric === "cost"
-      ? (point: UsageTrendChartPoint) =>
-          point.cost == null ? null : point.cost * rate
-      : metric;
+  const renderedChartData = useMemo(
+    () =>
+      chartData.map((point) => ({
+        ...point,
+        costDisplay: point.cost == null ? null : point.cost * rate,
+      })),
+    [chartData, rate],
+  );
+
+  const dataKey = metric === "cost" ? "costDisplay" : metric;
 
   const rangeSummary = useMemo(
     () =>
@@ -672,7 +697,7 @@ export function UsageTrendChart({
   const showBarTopLabels =
     !embedded && chartType === "bar" && chartData.length > 0 && chartData.length <= 16;
 
-  const renderTooltip = ({
+  const renderTooltip = useCallback(({
     active,
     payload,
   }: {
@@ -755,7 +780,7 @@ export function UsageTrendChart({
         </div>
       </div>
     );
-  };
+  }, [metric, metricLabel, money]);
 
   const Chart = chartType === "bar" ? BarChart : AreaChart;
   const chartHeight = embedded ? 140 : 215;
@@ -874,8 +899,21 @@ export function UsageTrendChart({
           style={{ height: chartHeight }}
         >
           {isLoading ? (
-            <div className="flex h-full items-center justify-center">
-              <Loader2 className="h-4 w-4 animate-spin text-fg-3" />
+            <div
+              aria-label="正在加载趋势图"
+              className="flex h-full items-end gap-2 px-4 pb-6 pt-3"
+            >
+              {SKELETON_BAR_HEIGHTS.map((pct, idx) => (
+                <div
+                  key={idx}
+                  className="flex h-full flex-1 flex-col justify-end"
+                >
+                  <span
+                    className="skeleton-block w-full rounded-t"
+                    style={{ height: `${pct}%` }}
+                  />
+                </div>
+              ))}
             </div>
           ) : chartData.length === 0 ? (
             <div className="flex h-full items-center justify-center text-xs text-fg-3">
@@ -885,7 +923,7 @@ export function UsageTrendChart({
             <Chart
               width={chartWidth}
               height={chartHeight}
-              data={chartData}
+              data={renderedChartData}
               margin={{
                 top: showBarTopLabels ? 18 : 6,
                 right: 8,
@@ -934,7 +972,10 @@ export function UsageTrendChart({
                   fill="var(--chart-usage)"
                   radius={[3, 3, 0, 0]}
                   maxBarSize={36}
-                  isAnimationActive={false}
+                  isAnimationActive={!prefersReducedMotion}
+                  animationBegin={0}
+                  animationDuration={320}
+                  animationEasing="ease-out"
                 >
                   {showBarTopLabels && (
                     <LabelList
@@ -961,7 +1002,10 @@ export function UsageTrendChart({
                   fillOpacity={0.18}
                   dot={chartData.length <= 2 ? { r: 3 } : false}
                   activeDot={{ r: 4 }}
-                  isAnimationActive={false}
+                  isAnimationActive={!prefersReducedMotion}
+                  animationBegin={0}
+                  animationDuration={320}
+                  animationEasing="ease-out"
                 />
               )}
             </Chart>

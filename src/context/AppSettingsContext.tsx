@@ -38,6 +38,7 @@ export const DEFAULT_AUTO_SYNC_MINUTES = 30;
 export const MIN_AUTO_SYNC_INTERVAL_SEC = MIN_AUTO_SYNC_MINUTES * 60;
 export const MAX_AUTO_SYNC_INTERVAL_SEC = MAX_AUTO_SYNC_MINUTES * 60;
 export const DEFAULT_AUTO_SYNC_INTERVAL_SEC = DEFAULT_AUTO_SYNC_MINUTES * 60;
+export const DEFAULT_DAILY_BUDGET_AMOUNT = 50;
 
 export function clampAutoSyncIntervalSec(seconds: number): number {
   if (!Number.isFinite(seconds)) return DEFAULT_AUTO_SYNC_INTERVAL_SEC;
@@ -47,12 +48,23 @@ export function clampAutoSyncIntervalSec(seconds: number): number {
   );
 }
 
+export function sanitizeDailyBudgetAmount(amount: number): number {
+  if (!Number.isFinite(amount) || amount <= 0 || amount > 1_000_000) {
+    return DEFAULT_DAILY_BUDGET_AMOUNT;
+  }
+  return Math.round(amount * 100) / 100;
+}
+
 const DEFAULT_SETTINGS: AppSettings = {
   theme: "dark",
   themeStyle: "apple",
   currency: "CNY",
   cnyRate: DEFAULT_CNY_RATE,
   autoSyncIntervalSec: DEFAULT_AUTO_SYNC_INTERVAL_SEC,
+  closeToTray: true,
+  dailyBudgetEnabled: false,
+  dailyBudgetAmount: DEFAULT_DAILY_BUDGET_AMOUNT,
+  dailyBudgetCurrency: "CNY",
 };
 
 interface AppSettingsContextValue {
@@ -70,6 +82,12 @@ interface AppSettingsContextValue {
   setCurrency: (currency: DisplayCurrency) => void;
   toggleCurrency: () => void;
   setAutoSyncIntervalSec: (seconds: number) => void;
+  setCloseToTray: (enabled: boolean) => void;
+  setDailyBudget: (patch: {
+    enabled?: boolean;
+    amount?: number;
+    currency?: DisplayCurrency;
+  }) => void;
   toasts: ToastItem[];
   pushToast: (message: string, tone?: ToastTone) => void;
   dismissToast: (id: number) => void;
@@ -167,6 +185,17 @@ export function AppSettingsProvider({
             loaded.autoSyncIntervalSec > 0
               ? clampAutoSyncIntervalSec(loaded.autoSyncIntervalSec)
               : DEFAULT_SETTINGS.autoSyncIntervalSec,
+          closeToTray:
+            typeof loaded.closeToTray === "boolean"
+              ? loaded.closeToTray
+              : true,
+          dailyBudgetEnabled: Boolean(loaded.dailyBudgetEnabled),
+          dailyBudgetAmount:
+            typeof loaded.dailyBudgetAmount === "number"
+              ? sanitizeDailyBudgetAmount(loaded.dailyBudgetAmount)
+              : DEFAULT_DAILY_BUDGET_AMOUNT,
+          dailyBudgetCurrency:
+            loaded.dailyBudgetCurrency === "USD" ? "USD" : "CNY",
         };
         settingsRef.current = normalized;
         setSettings(normalized);
@@ -239,6 +268,30 @@ export function AppSettingsProvider({
     [updateSettings],
   );
 
+  const setCloseToTray = useCallback(
+    (closeToTray: boolean) => updateSettings({ closeToTray }),
+    [updateSettings],
+  );
+
+  const setDailyBudget = useCallback(
+    (patch: {
+      enabled?: boolean;
+      amount?: number;
+      currency?: DisplayCurrency;
+    }) => {
+      const next: Partial<AppSettings> = {};
+      if (patch.enabled !== undefined) next.dailyBudgetEnabled = patch.enabled;
+      if (patch.amount !== undefined) {
+        next.dailyBudgetAmount = sanitizeDailyBudgetAmount(patch.amount);
+      }
+      if (patch.currency !== undefined) {
+        next.dailyBudgetCurrency = patch.currency;
+      }
+      updateSettings(next);
+    },
+    [updateSettings],
+  );
+
   const display = useMemo<MoneyDisplay>(
     () =>
       settings.currency === "USD"
@@ -284,6 +337,8 @@ export function AppSettingsProvider({
       setCurrency,
       toggleCurrency,
       setAutoSyncIntervalSec,
+      setCloseToTray,
+      setDailyBudget,
       toasts,
       pushToast,
       dismissToast,
@@ -302,6 +357,8 @@ export function AppSettingsProvider({
       setCurrency,
       toggleCurrency,
       setAutoSyncIntervalSec,
+      setCloseToTray,
+      setDailyBudget,
       toasts,
       pushToast,
       dismissToast,
@@ -336,6 +393,8 @@ const FALLBACK_CONTEXT: AppSettingsContextValue = {
   setCurrency: () => {},
   toggleCurrency: () => {},
   setAutoSyncIntervalSec: () => {},
+  setCloseToTray: () => {},
+  setDailyBudget: () => {},
   toasts: [],
   pushToast: () => {},
   dismissToast: () => {},

@@ -17,6 +17,7 @@ use std::cell::OnceCell;
 use std::collections::{HashMap, VecDeque};
 use std::str::FromStr;
 use std::sync::LazyLock;
+pub mod subscriptions;
 
 const ONE_M_CONTEXT_MARKER: &str = "[1m]";
 

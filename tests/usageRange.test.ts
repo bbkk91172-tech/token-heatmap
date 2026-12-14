@@ -5,6 +5,8 @@ import {
   formatUsageRangeTriggerLabel,
   getUsageRangePresetLabel,
   isLargeHeatmapRange,
+  parseStoredUsageRange,
+  resolvePreviousUsageRange,
   resolveUsageRange,
 } from "@/lib/usageRange";
 
@@ -175,5 +177,72 @@ describe("usageRange", () => {
     expect(canShowHeatmapForRange({ preset: "today" }, decNow)).toBe(false);
     expect(canShowHeatmapForRange({ preset: "30d" }, decNow)).toBe(true);
     expect(canShowHeatmapForRange({ preset: "90d" }, decNow)).toBe(true);
+  });
+
+  it("resolves previous comparison windows and safely parses stored ranges", () => {
+    expect(resolvePreviousUsageRange({ preset: "all" }, fixedNow)).toBeNull();
+
+    const prevToday = resolvePreviousUsageRange({ preset: "today" }, fixedNow);
+    expect(prevToday?.label).toBe("较昨日同期");
+    const todayStart = Math.floor(new Date(2026, 3, 17, 0, 0, 0).getTime() / 1000);
+    const yesterdayStart = Math.floor(new Date(2026, 3, 16, 0, 0, 0).getTime() / 1000);
+    expect(prevToday?.range.customStartDate).toBe(yesterdayStart);
+    expect(prevToday?.range.customEndDate).toBeLessThan(todayStart);
+
+    const prev7d = resolvePreviousUsageRange({ preset: "7d" }, fixedNow);
+    expect(prev7d?.label).toBe("较上 7 天");
+    const cur7d = resolveUsageRange({ preset: "7d" }, fixedNow);
+    expect(prev7d?.range.customEndDate).toBe(cur7d.startDate! - 1);
+
+    const prevYear = resolvePreviousUsageRange({ preset: "this_year" }, fixedNow);
+    expect(prevYear?.label).toBe("较去年同期");
+    expect(prevYear?.range.customStartDate).toBe(
+      Math.floor(new Date(2025, 0, 1, 0, 0, 0).getTime() / 1000),
+    );
+
+    const prevCustom = resolvePreviousUsageRange(
+      {
+        preset: "custom",
+        customStartDate: 1_700_010_000,
+        customEndDate: 1_700_020_000,
+        liveEndTime: false,
+      },
+      fixedNow,
+    );
+    expect(prevCustom?.label).toBe("较上周期");
+    expect(prevCustom?.range.customEndDate).toBe(1_700_009_999);
+    expect(prevCustom?.range.customStartDate).toBe(1_699_999_999);
+
+    expect(parseStoredUsageRange(null)).toEqual({ preset: "all" });
+    expect(parseStoredUsageRange("not-json")).toEqual({ preset: "all" });
+    expect(parseStoredUsageRange(JSON.stringify({ preset: "30d" }))).toEqual({
+      preset: "30d",
+    });
+    expect(
+      parseStoredUsageRange(
+        JSON.stringify({
+          preset: "custom",
+          customStartDate: 1_700_000_000,
+          customEndDate: 1_700_086_400,
+          liveEndTime: false,
+        }),
+      ),
+    ).toEqual({
+      preset: "custom",
+      customStartDate: 1_700_000_000,
+      customEndDate: 1_700_086_400,
+      liveEndTime: false,
+    });
+    // Inverted custom bounds safely fall back to 'all'
+    expect(
+      parseStoredUsageRange(
+        JSON.stringify({
+          preset: "custom",
+          customStartDate: 2000,
+          customEndDate: 1000,
+          liveEndTime: false,
+        }),
+      ),
+    ).toEqual({ preset: "all" });
   });
 });

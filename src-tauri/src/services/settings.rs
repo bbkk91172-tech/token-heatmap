@@ -19,6 +19,14 @@ pub struct AppSettings {
     pub cny_rate: f64,
     #[serde(default = "default_auto_sync_interval_sec")]
     pub auto_sync_interval_sec: u64,
+    #[serde(default = "default_close_to_tray")]
+    pub close_to_tray: bool,
+    #[serde(default = "default_daily_budget_enabled")]
+    pub daily_budget_enabled: bool,
+    #[serde(default = "default_daily_budget_amount")]
+    pub daily_budget_amount: f64,
+    #[serde(default = "default_daily_budget_currency")]
+    pub daily_budget_currency: String,
 }
 
 fn default_theme() -> String {
@@ -39,6 +47,7 @@ pub const DEFAULT_CNY_RATE: f64 = 7.25;
 pub const MIN_AUTO_SYNC_INTERVAL_SEC: u64 = 5 * 60;
 pub const MAX_AUTO_SYNC_INTERVAL_SEC: u64 = 2 * 60 * 60;
 pub const DEFAULT_AUTO_SYNC_INTERVAL_SEC: u64 = 30 * 60;
+pub const DEFAULT_DAILY_BUDGET_AMOUNT: f64 = 50.0;
 
 fn default_cny_rate() -> f64 {
     DEFAULT_CNY_RATE
@@ -46,6 +55,22 @@ fn default_cny_rate() -> f64 {
 
 fn default_auto_sync_interval_sec() -> u64 {
     DEFAULT_AUTO_SYNC_INTERVAL_SEC
+}
+
+fn default_close_to_tray() -> bool {
+    true
+}
+
+fn default_daily_budget_enabled() -> bool {
+    false
+}
+
+fn default_daily_budget_amount() -> f64 {
+    DEFAULT_DAILY_BUDGET_AMOUNT
+}
+
+fn default_daily_budget_currency() -> String {
+    "CNY".to_string()
 }
 
 impl Default for AppSettings {
@@ -56,6 +81,10 @@ impl Default for AppSettings {
             currency: default_currency(),
             cny_rate: default_cny_rate(),
             auto_sync_interval_sec: default_auto_sync_interval_sec(),
+            close_to_tray: default_close_to_tray(),
+            daily_budget_enabled: default_daily_budget_enabled(),
+            daily_budget_amount: default_daily_budget_amount(),
+            daily_budget_currency: default_daily_budget_currency(),
         }
     }
 }
@@ -77,6 +106,15 @@ impl AppSettings {
         self.auto_sync_interval_sec = self
             .auto_sync_interval_sec
             .clamp(MIN_AUTO_SYNC_INTERVAL_SEC, MAX_AUTO_SYNC_INTERVAL_SEC);
+        if !self.daily_budget_amount.is_finite()
+            || self.daily_budget_amount <= 0.0
+            || self.daily_budget_amount > 1_000_000.0
+        {
+            self.daily_budget_amount = default_daily_budget_amount();
+        }
+        if self.daily_budget_currency != "CNY" && self.daily_budget_currency != "USD" {
+            self.daily_budget_currency = default_daily_budget_currency();
+        }
         self
     }
 }

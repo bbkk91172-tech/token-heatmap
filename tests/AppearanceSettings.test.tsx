@@ -23,6 +23,10 @@ const saved: AppSettings = {
   currency: "USD",
   cnyRate: 7.25,
   autoSyncIntervalSec: 3600,
+  closeToTray: true,
+  dailyBudgetEnabled: false,
+  dailyBudgetAmount: 50,
+  dailyBudgetCurrency: "CNY",
 };
 
 async function load(settings: AppSettings) {
@@ -83,6 +87,24 @@ describe("appearance settings", () => {
     expect(result.current.settings).toEqual(saved);
     expect(root.dataset.themeStyle).toBe("apple");
     expect(usageApi.saveAppSettings).not.toHaveBeenCalled();
+  });
+
+  it("hydrates legacy settings without tray/budget fields using safe defaults", async () => {
+    const legacy = {
+      theme: "light",
+      themeStyle: "github",
+      currency: "USD",
+      cnyRate: 7.1,
+      autoSyncIntervalSec: 1800,
+    } as AppSettings;
+    const result = await load(legacy);
+    expect(result.current.settings).toEqual({
+      ...legacy,
+      closeToTray: true,
+      dailyBudgetEnabled: false,
+      dailyBudgetAmount: 50,
+      dailyBudgetCurrency: "CNY",
+    });
   });
 
   it("serializes rapid changes with the latest exchange rate", async () => {

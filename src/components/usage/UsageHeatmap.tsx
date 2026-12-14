@@ -7,7 +7,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { ChevronDown, Loader2, X } from "lucide-react";
+import { ChevronDown, X } from "lucide-react";
 import { useAppSettings } from "@/context/AppSettingsContext";
 import { useUsageFirstDate, useUsageTrends } from "@/lib/query/usage";
 import { resolveUsageRange } from "@/lib/usageRange";
@@ -803,16 +803,47 @@ export function UsageHeatmap({
       </div>
 
       {isLoading ? (
-        <div className="flex h-[156px] items-center justify-center">
-          <Loader2 className="h-5 w-5 animate-spin text-fg-3" />
+        <div
+          aria-label="正在加载每日热力图"
+          className="mt-3 select-none space-y-2.5"
+        >
+          <div className="flex items-center gap-2.5">
+            <span className="skeleton-block h-4 w-40 rounded" />
+            <span className="skeleton-block h-3.5 w-48 rounded" />
+          </div>
+          <div
+            className="grid items-center gap-[3px]"
+            style={{
+              gridTemplateColumns: "max-content repeat(36, minmax(0, 1fr))",
+            }}
+          >
+            <span />
+            {Array.from({ length: 36 }).map((_, w) => (
+              <span key={`sk-m-${w}`} className="h-4" />
+            ))}
+            {WEEKDAY_LABELS.map((label, d) => (
+              <Fragment key={`sk-r-${d}`}>
+                <span className="pr-1.5 text-[11px] leading-none text-fg-3">
+                  {d % 2 === 0 ? label : ""}
+                </span>
+                {Array.from({ length: 36 }).map((_, w) => (
+                  <span
+                    key={`sk-${d}-${w}`}
+                    className="skeleton-block aspect-square w-full rounded-[3px]"
+                  />
+                ))}
+              </Fragment>
+            ))}
+          </div>
         </div>
       ) : (
         <div className="mt-3 select-none space-y-4">
           {visibleSpans.map((span) => {
             const colCount = span.weeks.length;
             const colTrack = colCount >= 45 ? "minmax(0, 1fr)" : "minmax(0, 22px)";
+            const spanKey = `${dayKey(span.start)}-${dayKey(span.end)}-${range.preset}`;
             return (
-              <div key={dayKey(span.start)}>
+              <div key={spanKey}>
                 <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
                   <h3 className="m-0 text-[13px] font-semibold tabular-nums text-fg-1">
                     {`${formatZhShortDate(span.start)} – ${formatZhShortDate(span.end)}`}
@@ -847,7 +878,7 @@ export function UsageHeatmap({
                     <span className="pr-1.5 text-[11px] leading-none text-fg-3">
                       {d % 2 === 0 ? label : ""}
                     </span>
-                    {span.weeks.map((column) => {
+                    {span.weeks.map((column, colIdx) => {
                       const cell = column[d];
                       if (cell.future) {
                         return (
@@ -873,6 +904,10 @@ export function UsageHeatmap({
                         !isSelected;
                       const cellCostDigits =
                         cell.cost > 0 && cell.cost < 0.01 ? 4 : 2;
+                      const colDelayMs = Math.round(
+                        (colIdx / Math.max(colCount - 1, 1)) * 220,
+                      );
+                      const baseStyle = cellStyle(level);
 
                       return (
                         <button
@@ -913,7 +948,7 @@ export function UsageHeatmap({
                           }
                           onBlur={() => setHover(null)}
                           className={cn(
-                            "heat-cell relative block aspect-square w-full cursor-pointer appearance-none border-0 p-0 transition-transform duration-100 hover:scale-110 focus-visible:z-10",
+                            "heat-cell heat-cell-enter relative block aspect-square w-full cursor-pointer appearance-none border-0 p-0 transition-transform duration-100 hover:scale-110 focus-visible:z-10",
                             level === 0 && "bg-heat-0",
                             isEndpoint &&
                               "z-10 after:pointer-events-none after:absolute after:-inset-[1px] after:rounded-[4px] after:border-2 after:border-action",
@@ -923,7 +958,10 @@ export function UsageHeatmap({
                             isPreview &&
                               "after:pointer-events-none after:absolute after:inset-0 after:rounded-[3px] after:border after:border-dashed after:border-action",
                           )}
-                          style={cellStyle(level)}
+                          style={{
+                            ...baseStyle,
+                            ["--col-delay" as string]: `${colDelayMs}ms`,
+                          }}
                         />
                       );
                     })}

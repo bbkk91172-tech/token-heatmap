@@ -21,11 +21,25 @@ export interface AgentFilterBarProps {
   appType: AppTypeFilter;
   onAppTypeChange: (next: AppTypeFilter) => void;
   apps: UsageSummaryByApp[];
+  /** All-time detected agents so filter pills stay stable and dim when zero in short ranges */
+  allTimeApps?: UsageSummaryByApp[];
   model: string | undefined;
   onModelChange: (next: string | undefined) => void;
   models: ModelStats[];
   onClearFilters: () => void;
 }
+
+const ZERO_SUMMARY: UsageSummaryByApp["summary"] = {
+  totalRequests: 0,
+  totalCost: "0",
+  totalInputTokens: 0,
+  totalOutputTokens: 0,
+  totalCacheCreationTokens: 0,
+  totalCacheReadTokens: 0,
+  successRate: 0,
+  realTotalTokens: 0,
+  cacheHitRate: 0,
+};
 
 export function AgentFilterBar({
   range,
@@ -34,6 +48,7 @@ export function AgentFilterBar({
   appType,
   onAppTypeChange,
   apps,
+  allTimeApps,
   model,
   onModelChange,
   models,
@@ -43,36 +58,54 @@ export function AgentFilterBar({
   const [modelOpen, setModelOpen] = useState(false);
   const [modelSearch, setModelSearch] = useState("");
 
-  // Detected agents sorted by realTotalTokens descending, keeping active selection visible
+  // Keep all historically detected agents in a stable order; dim agents with 0 usage in current range
   const visibleApps = useMemo(() => {
-    const byId = new Map<string, UsageSummaryByApp>();
+    const currentById = new Map<string, UsageSummaryByApp["summary"]>();
     for (const item of apps) {
-      if (item.summary.totalRequests > 0 || item.appType === appType) {
-        byId.set(item.appType, item);
+      currentById.set(item.appType, item.summary);
+    }
+
+    const allTimeById = new Map<string, UsageSummaryByApp["summary"]>();
+    for (const item of allTimeApps ?? []) {
+      if (item.summary.totalRequests > 0) {
+        allTimeById.set(item.appType, item.summary);
       }
     }
-    if (appType !== "all" && !byId.has(appType)) {
-      byId.set(appType, {
-        appType,
-        summary: {
-          totalRequests: 0,
-          totalCost: "0",
-          totalInputTokens: 0,
-          totalOutputTokens: 0,
-          totalCacheCreationTokens: 0,
-          totalCacheReadTokens: 0,
-          successRate: 0,
-          realTotalTokens: 0,
-          cacheHitRate: 0,
-        },
-      });
+
+    const knownIds = new Set<string>();
+    for (const id of allTimeById.keys()) {
+      knownIds.add(id);
     }
-    return Array.from(byId.values()).sort(
-      (a, b) =>
-        b.summary.realTotalTokens - a.summary.realTotalTokens ||
-        b.summary.totalRequests - a.summary.totalRequests,
-    );
-  }, [apps, appType]);
+    for (const item of apps) {
+      if (item.summary.totalRequests > 0 || item.appType === appType) {
+        knownIds.add(item.appType);
+      }
+    }
+    if (appType !== "all") {
+      knownIds.add(appType);
+    }
+
+    return Array.from(knownIds)
+      .map((id) => {
+        const current = currentById.get(id) ?? ZERO_SUMMARY;
+        const allTime = allTimeById.get(id);
+        return {
+          appType: id,
+          summary: current,
+          allTimeSummary: allTime,
+          hasCurrentUsage: current.totalRequests > 0,
+        };
+      })
+      .sort((a, b) => {
+        const rankA = a.allTimeSummary ?? a.summary;
+        const rankB = b.allTimeSummary ?? b.summary;
+        return (
+          rankB.realTotalTokens - rankA.realTotalTokens ||
+          rankB.totalRequests - rankA.totalRequests ||
+          a.appType.localeCompare(b.appType)
+        );
+      });
+  }, [apps, allTimeApps, appType]);
 
   const modelOptions = useMemo(() => {
     const map = new Map<string, number>();
@@ -132,17 +165,34 @@ export function AgentFilterBar({
         {visibleApps.map((entry) => {
           const meta = getAgentMeta(entry.appType);
           const active = appType === entry.appType;
+          const inactiveZero = !entry.hasCurrentUsage && !active;
           return (
             <HoverTip
               key={entry.appType}
               content={
                 <div className="space-y-0.5">
                   <div className="font-semibold text-fg-1">{meta.label}</div>
-                  <div className="text-[11px] tabular-nums text-fg-2">
-                    {fmtInt(entry.summary.totalRequests)} 次请求 ·{" "}
-                    {formatTokensCompact(entry.summary.realTotalTokens)} Tokens
-                    · {money(entry.summary.totalCost, 2)}
-                  </div>
+                  {entry.hasCurrentUsage ? (
+                    <div className="text-[11px] tabular-nums text-fg-2">
+                      {fmtInt(entry.summary.totalRequests)} 次请求 ·{" "}
+                      {formatTokensCompact(entry.summary.realTotalTokens)}{" "}
+                      Tokens · {money(entry.summary.totalCost, 2)}
+                    </div>
+                  ) : (
+                    <div className="space-y-0.5 text-[11px] text-fg-3">
+                      <div>当前时间范围内暂无用量</div>
+                      {entry.allTimeSummary && (
+                        <div className="tabular-nums text-fg-2">
+                          历史累计 {fmtInt(entry.allTimeSummary.totalRequests)}{" "}
+                          次请求 ·{" "}
+                          {formatTokensCompact(
+                            entry.allTimeSummary.realTotalTokens,
+                          )}{" "}
+                          Tokens
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </div>
               }
             >
@@ -150,17 +200,27 @@ export function AgentFilterBar({
                 type="button"
                 aria-pressed={active}
                 aria-label={meta.label}
+                data-zero-usage={entry.hasCurrentUsage ? undefined : "true"}
                 onClick={() =>
                   onAppTypeChange(active ? "all" : entry.appType)
                 }
                 className={cn(
-                  "inline-flex h-[26px] items-center gap-1.5 rounded-md px-2 text-xs transition-colors",
+                  "inline-flex h-[26px] items-center gap-1.5 rounded-md px-2 text-xs transition-all duration-150",
                   active
                     ? "bg-selected font-semibold text-fg-1"
-                    : "text-fg-2 hover:bg-subtle hover:text-fg-1",
+                    : inactiveZero
+                      ? "text-fg-3 opacity-45 hover:bg-subtle hover:text-fg-2 hover:opacity-80"
+                      : "text-fg-2 hover:bg-subtle hover:text-fg-1",
                 )}
               >
-                <AgentGlyph appType={entry.appType} size={15} />
+                <span
+                  className={cn(
+                    "inline-flex shrink-0 transition-[filter] duration-150",
+                    inactiveZero && "grayscale-[0.65]",
+                  )}
+                >
+                  <AgentGlyph appType={entry.appType} size={15} />
+                </span>
                 <span className="max-w-[90px] truncate">{meta.shortLabel}</span>
               </button>
             </HoverTip>

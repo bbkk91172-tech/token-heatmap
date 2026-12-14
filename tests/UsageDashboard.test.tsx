@@ -1,11 +1,11 @@
 import React from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { UsageDashboard } from "@/components/usage/UsageDashboard";
 import { usageApi } from "@/lib/api/usage";
 import { usageKeys } from "@/lib/query/usage";
-import type { DailyStats, UsageSummary } from "@/types/usage";
+import type { DailyStats, UsageSummary, UsageSummaryByApp } from "@/types/usage";
 
 vi.mock("@/lib/api/usage", () => ({
   usageApi: {
@@ -22,6 +22,9 @@ vi.mock("@/lib/api/usage", () => ({
     fetchExchangeRate: vi.fn(),
     getPricingStatus: vi.fn(),
     syncLiteLlmPricing: vi.fn(),
+    getAutostartEnabled: vi.fn().mockResolvedValue(false),
+    setAutostartEnabled: vi.fn().mockResolvedValue(true),
+    sendTestBudgetAlert: vi.fn().mockResolvedValue(undefined),
     notifySplashMainReady: vi.fn().mockResolvedValue(undefined),
   },
 }));
@@ -159,22 +162,92 @@ describe("UsageDashboard adaptive chart switching", () => {
     });
     expect(screen.getByTitle("时间范围：全部")).toBeInTheDocument();
 
-    // 6. Auto-sync interval defaults to 30 min and exposes 5 min – 2 h selector
-    const intervalTrigger = screen.getByRole("button", {
-      name: /调整自动更新周期，当前每 30 分钟/,
-    });
-    fireEvent.click(intervalTrigger);
-    expect(screen.getByText("自动更新周期")).toBeInTheDocument();
+    // 6. Navigate to Settings via collapsible left sidebar to verify auto-sync presets & LiteLLM pricing
+    const nav = screen.getByRole("navigation", { name: "主导航" });
+    fireEvent.click(within(nav).getByRole("button", { name: "设置" }));
+    expect(await screen.findByRole("heading", { name: "设置" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "5 分钟" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "2 小时" })).toBeInTheDocument();
-
-    // 7. LiteLLM official pricing popover shows official count and refresh trigger
-    const pricingTrigger = screen.getByRole("button", {
-      name: /查看或更新 LiteLLM 官方 API 价格库/,
-    });
-    fireEvent.click(pricingTrigger);
-    expect(screen.getByText("LiteLLM 官方价格库")).toBeInTheDocument();
-    expect(screen.getByText("450 个")).toBeInTheDocument();
+    expect(screen.getByText(/450 个模型/)).toBeInTheDocument();
     expect(usageApi.notifySplashMainReady).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps historically detected agents stable and dimmed when zero in short ranges, persists filters, shows period deltas, and toggles sidebar", async () => {
+    const allTimeAgents: UsageSummaryByApp[] = [
+      { appType: "codex", summary: MOCK_SUMMARY },
+      {
+        appType: "agy",
+        summary: { ...MOCK_SUMMARY, totalRequests: 50, realTotalTokens: 400_000 },
+      },
+    ];
+    const todayOnlyAgents: UsageSummaryByApp[] = [
+      {
+        appType: "agy",
+        summary: { ...MOCK_SUMMARY, totalRequests: 10, realTotalTokens: 100_000 },
+      },
+    ];
+    vi.mocked(usageApi.getUsageSummaryByApp).mockImplementation(
+      async (startDate) => (startDate == null ? allTimeAgents : todayOnlyAgents),
+    );
+    vi.mocked(usageApi.getUsageSummary).mockImplementation(async (startDate, endDate) => {
+      // Previous period comparison query has an endDate strictly in the past
+      const nowSec = Math.floor(Date.now() / 1000);
+      if (startDate != null && endDate != null && endDate < nowSec - 3600) {
+        return {
+          ...MOCK_SUMMARY,
+          totalCost: "6.250000",
+          totalRequests: 60,
+          realTotalTokens: 500_000,
+          cacheHitRate: 0.6222,
+        };
+      }
+      return MOCK_SUMMARY;
+    });
+
+    const firstRender = renderDashboard();
+
+    // Both historically used agents appear in stable order
+    const codexBtn = await screen.findByRole("button", { name: "Codex" });
+    expect(screen.getByRole("button", { name: "Antigravity" })).toBeInTheDocument();
+    expect(codexBtn).not.toHaveAttribute("data-zero-usage");
+
+    // Switch to '近 7 天' -> Codex stays visible (dimmed with data-zero-usage="true") and period delta badges appear
+    fireEvent.click(screen.getByTitle("时间范围：全部"));
+    fireEvent.click(screen.getByRole("button", { name: "近 7 天" }));
+    expect(await screen.findByTitle("时间范围：近 7 天")).toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Codex" })).toHaveAttribute(
+        "data-zero-usage",
+        "true",
+      );
+    });
+    expect(await screen.findAllByText("较上 7 天 ↑100%")).toHaveLength(3);
+    expect(screen.getByText("较上 7 天 ↑10.0pp")).toBeInTheDocument();
+
+    // Select Codex & switch preferred chart style to 曲线 & collapse sidebar
+    fireEvent.click(screen.getByRole("button", { name: "Codex" }));
+    fireEvent.click(screen.getByRole("button", { name: "曲线" }));
+    fireEvent.click(screen.getByRole("button", { name: "收起侧边栏" }));
+    expect(screen.getByLabelText("侧边导航栏")).toHaveAttribute(
+      "data-collapsed",
+      "true",
+    );
+
+    // Remount -> persisted range, agent, trend style, and collapsed sidebar restore cleanly
+    firstRender.unmount();
+    renderDashboard();
+    expect(await screen.findByTitle("时间范围：近 7 天")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Codex" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(screen.getByRole("button", { name: "曲线" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(screen.getByLabelText("侧边导航栏")).toHaveAttribute(
+      "data-collapsed",
+      "true",
+    );
   });
 });

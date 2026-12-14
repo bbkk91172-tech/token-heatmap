@@ -1,5 +1,7 @@
 //! Tauri IPC commands for Token Heatmap.
 
+use crate::alerts;
+use crate::autostart;
 use crate::collectors::{
     last_sync_completed_at, session_sync_mutex, sync_all_unlocked, SessionSyncResult,
 };
@@ -8,10 +10,12 @@ use crate::services::exchange_rate::{self, ExchangeRateInfo};
 use crate::services::import_ccswitch::{self, CcSwitchDbInfo, CcSwitchImportResult};
 use crate::services::litellm_pricing::{self, LiteLlmPricingStatus};
 use crate::services::settings::{self, AppSettings};
+use crate::services::usage_stats::subscriptions::{Subscription, SubscriptionDay};
 use crate::services::usage_stats::{DailyStats, ModelStats, UsageSummary, UsageSummaryByApp};
+use crate::tray::{self, TrayState};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
-use tauri::State;
+use tauri::{AppHandle, Emitter, Manager, State};
 use tokio::sync::Notify;
 
 pub struct AppState {
@@ -23,6 +27,10 @@ impl AppState {
         Self { database }
     }
 
+    pub async fn db_public(&self) -> Result<Arc<Database>, String> {
+        self.db().await
+    }
+
     async fn db(&self) -> Result<Arc<Database>, String> {
         let mut rx = self.database.clone();
         let ready = rx
@@ -30,6 +38,28 @@ impl AppState {
             .await
             .map_err(|_| "数据库初始化中断".to_string())?;
         ready.clone().ok_or_else(|| "数据库不可用".to_string())
+    }
+}
+
+/// Lock-free cached flag for `close_to_tray` read synchronously in `WindowEvent::CloseRequested`.
+#[derive(Clone)]
+pub struct CloseToTrayFlag {
+    enabled: Arc<AtomicBool>,
+}
+
+impl CloseToTrayFlag {
+    pub fn new(initial: bool) -> Self {
+        Self {
+            enabled: Arc::new(AtomicBool::new(initial)),
+        }
+    }
+
+    pub fn is_enabled(&self) -> bool {
+        self.enabled.load(Ordering::Acquire)
+    }
+
+    pub fn set(&self, value: bool) {
+        self.enabled.store(value, Ordering::Release);
     }
 }
 
@@ -172,7 +202,42 @@ pub async fn get_model_stats(
 }
 
 #[tauri::command]
-pub async fn sync_session_usage(state: State<'_, AppState>) -> Result<SessionSyncResult, String> {
+pub async fn get_subscriptions(state: State<'_, AppState>) -> Result<Vec<Subscription>, String> {
+    let db = state.db().await?;
+    tokio::task::spawn_blocking(move || db.subscriptions().map_err(|e| e.to_string()))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn save_subscriptions(
+    state: State<'_, AppState>,
+    subscriptions: Vec<Subscription>,
+) -> Result<(), String> {
+    let db = state.db().await?;
+    tokio::task::spawn_blocking(move || {
+        db.save_subscriptions(&subscriptions)
+            .map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn get_subscription_usage(
+    state: State<'_, AppState>,
+) -> Result<Vec<SubscriptionDay>, String> {
+    let db = state.db().await?;
+    tokio::task::spawn_blocking(move || db.subscription_usage().map_err(|e| e.to_string()))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn sync_session_usage(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<SessionSyncResult, String> {
     let _guard = session_sync_mutex().lock().await;
     let db = state.db().await?;
     tokio::task::spawn_blocking(move || {
@@ -183,6 +248,7 @@ pub async fn sync_session_usage(state: State<'_, AppState>) -> Result<SessionSyn
             }
             crate::usage_events::notify_log_recorded();
         }
+        tray::refresh_tray_and_alerts(&app, &db);
         result
     })
     .await
@@ -203,13 +269,16 @@ pub async fn detect_ccswitch_db() -> Result<CcSwitchDbInfo, String> {
 
 #[tauri::command]
 pub async fn import_ccswitch_db(
+    app: AppHandle,
     state: State<'_, AppState>,
     db_path: Option<String>,
 ) -> Result<CcSwitchImportResult, String> {
     let _guard = session_sync_mutex().lock().await;
     let db = state.db().await?;
     tokio::task::spawn_blocking(move || {
-        import_ccswitch::import_ccswitch_db(&db, db_path).map_err(|e| e.to_string())
+        let result = import_ccswitch::import_ccswitch_db(&db, db_path).map_err(|e| e.to_string())?;
+        tray::refresh_tray_summary(&app, &db);
+        Ok(result)
     })
     .await
     .map_err(|e| e.to_string())?
@@ -225,14 +294,22 @@ pub async fn get_app_settings(state: State<'_, AppState>) -> Result<AppSettings,
 
 #[tauri::command]
 pub async fn save_app_settings(
+    app: AppHandle,
     state: State<'_, AppState>,
     schedule: State<'_, SyncScheduleSignal>,
+    close_to_tray: State<'_, CloseToTrayFlag>,
     settings: AppSettings,
 ) -> Result<(), String> {
     let db = state.db().await?;
     let schedule_signal = schedule.inner().clone();
+    let close_flag = close_to_tray.inner().clone();
     tokio::task::spawn_blocking(move || {
-        settings::save_app_settings(&db, settings).map_err(|e| e.to_string())
+        let sanitized = settings.sanitize();
+        let tray_available = app.try_state::<TrayState>().is_some();
+        close_flag.set(tray_available && sanitized.close_to_tray);
+        settings::save_app_settings(&db, sanitized).map_err(|e| e.to_string())?;
+        tray::refresh_tray_and_alerts(&app, &db);
+        Ok::<(), String>(())
     })
     .await
     .map_err(|e| e.to_string())??;
@@ -258,7 +335,66 @@ pub async fn get_pricing_status(
 
 #[tauri::command]
 pub async fn sync_litellm_pricing(
+    app: AppHandle,
     state: State<'_, AppState>,
 ) -> Result<LiteLlmPricingStatus, String> {
-    litellm_pricing::sync_litellm_pricing(state.db().await?).await
+    let db = state.db().await?;
+    let status = litellm_pricing::sync_litellm_pricing(db.clone()).await?;
+    let app_handle = app.clone();
+    let _ = tokio::task::spawn_blocking(move || {
+        tray::refresh_tray_and_alerts(&app_handle, &db);
+    })
+    .await;
+    Ok(status)
+}
+
+#[tauri::command]
+pub async fn get_autostart_enabled() -> Result<bool, String> {
+    tokio::task::spawn_blocking(autostart::is_autostart_enabled)
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn set_autostart_enabled(enabled: bool) -> Result<bool, String> {
+    tokio::task::spawn_blocking(move || autostart::set_autostart_enabled(enabled))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn send_test_budget_alert(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    let db = state.db().await?;
+    tokio::task::spawn_blocking(move || {
+        let app_settings = settings::get_app_settings(&db).unwrap_or_default();
+        let limit_text = alerts::format_money_amount(
+            app_settings.daily_budget_amount,
+            &app_settings.daily_budget_currency,
+        );
+        let message = format!(
+            "测试提醒：当日 AI 用量超过 {} 时，系统将通过通知中心提示你。",
+            limit_text
+        );
+        let payload = alerts::BudgetAlertPayload {
+            message: message.clone(),
+            today_cost: 0.0,
+            limit: app_settings.daily_budget_amount,
+            currency: app_settings.daily_budget_currency,
+        };
+        let _ = app.emit(alerts::EVENT_BUDGET_ALERT, &payload);
+        alerts::send_windows_notification("Token Heatmap · 每日消费提醒（测试）", &message);
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn quit_app(app: AppHandle) {
+    if let Some(tray_state) = app.try_state::<TrayState>() {
+        tray_state.request_quit();
+    }
+    app.exit(0);
 }

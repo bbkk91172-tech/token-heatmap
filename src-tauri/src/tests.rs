@@ -61,6 +61,10 @@ fn test_app_settings_defaults_and_persistence() {
         currency: "USD".into(),
         cny_rate: 7.31,
         auto_sync_interval_sec: 10,
+        close_to_tray: false,
+        daily_budget_enabled: true,
+        daily_budget_amount: -10.0,
+        daily_budget_currency: "EUR".into(),
     };
     save_app_settings(&db, too_short).unwrap();
     let loaded = get_app_settings(&db).unwrap();
@@ -69,6 +73,10 @@ fn test_app_settings_defaults_and_persistence() {
     assert_eq!(loaded.currency, "USD");
     assert!((loaded.cny_rate - 7.31).abs() < 1e-6);
     assert_eq!(loaded.auto_sync_interval_sec, 5 * 60);
+    assert!(!loaded.close_to_tray);
+    assert!(loaded.daily_budget_enabled);
+    assert!((loaded.daily_budget_amount - 50.0).abs() < 1e-6);
+    assert_eq!(loaded.daily_budget_currency, "CNY");
 
     // Above maximum (2 hours) clamps to 7200s
     let too_long = AppSettings {

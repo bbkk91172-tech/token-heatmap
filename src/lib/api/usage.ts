@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import type { Subscription, SubscriptionDay } from "@/lib/subscriptions";
 import type {
   AppSettings,
   CcSwitchDbInfo,
@@ -13,6 +14,11 @@ import type {
 } from "@/types/usage";
 
 export const usageApi = {
+  getSubscriptions: () => invoke<Subscription[]>("get_subscriptions"),
+  saveSubscriptions: (subscriptions: Subscription[]) =>
+    invoke<void>("save_subscriptions", { subscriptions }),
+  getSubscriptionUsage: () => invoke<SubscriptionDay[]>("get_subscription_usage"),
+
   getUsageSummary: async (
     startDate?: number,
     endDate?: number,
@@ -122,5 +128,21 @@ export const usageApi = {
   /** Notify the native startup Splash Screen that the main UI has hydrated its first frame */
   notifySplashMainReady: async (): Promise<void> => {
     await invoke<void>("splash_main_ready", {});
+  },
+
+  getAutostartEnabled: async (): Promise<boolean> => {
+    return invoke<boolean>("get_autostart_enabled", {});
+  },
+
+  setAutostartEnabled: async (enabled: boolean): Promise<boolean> => {
+    return invoke<boolean>("set_autostart_enabled", { enabled });
+  },
+
+  sendTestBudgetAlert: async (): Promise<void> => {
+    await invoke<void>("send_test_budget_alert", {});
+  },
+
+  quitApp: async (): Promise<void> => {
+    await invoke<void>("quit_app", {});
   },
 };

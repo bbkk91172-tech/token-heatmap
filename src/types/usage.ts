@@ -96,6 +96,10 @@ export interface AppSettings {
   currency: DisplayCurrency;
   cnyRate: number;
   autoSyncIntervalSec: number;
+  closeToTray?: boolean;
+  dailyBudgetEnabled?: boolean;
+  dailyBudgetAmount?: number;
+  dailyBudgetCurrency?: DisplayCurrency;
 }
 
 export interface ExchangeRateResult {

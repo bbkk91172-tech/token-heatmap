@@ -275,3 +275,144 @@ export function canShowHeatmapForRange(
   if (resolved.startDate == null) return true;
   return countSpanCalendarDays(resolved.startDate, resolved.endDate) >= 2;
 }
+
+export interface PreviousUsageRange {
+  range: UsageRangeSelection;
+  /** Human-readable comparison prefix, e.g. "较昨日同期", "较上 7 天" */
+  label: string;
+}
+
+/**
+ * Resolve the immediately preceding comparison window of matching duration
+ * for period-over-period delta badges on core KPI cards. Returns `null` for `"all"`.
+ */
+export function resolvePreviousUsageRange(
+  selection: UsageRangeSelection,
+  nowMs: number = Date.now(),
+): PreviousUsageRange | null {
+  if (selection.preset === "all") return null;
+
+  const resolved = resolveUsageRange(selection, nowMs);
+  if (resolved.startDate == null) return null;
+
+  const { startDate, endDate } = resolved;
+  const duration = Math.max(endDate - startDate, 0);
+
+  if (selection.preset === "today") {
+    const now = new Date(nowMs);
+    const yesterdayStart = Math.floor(
+      new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1).getTime() /
+        1000,
+    );
+    const yesterdayEnd = Math.min(startDate - 1, yesterdayStart + Math.max(duration, 60));
+    return {
+      range: {
+        preset: "custom",
+        customStartDate: yesterdayStart,
+        customEndDate: Math.max(yesterdayStart, yesterdayEnd),
+        liveEndTime: false,
+      },
+      label: "较昨日同期",
+    };
+  }
+
+  if (selection.preset === "this_year") {
+    const now = new Date(nowMs);
+    const prevYear = now.getFullYear() - 1;
+    const prevYearStart = Math.floor(new Date(prevYear, 0, 1).getTime() / 1000);
+    // Clamp month/day gracefully for leap day (Feb 29 -> Feb 28)
+    const maxDayInPrevMonth = new Date(prevYear, now.getMonth() + 1, 0).getDate();
+    const prevYearEnd = Math.floor(
+      new Date(
+        prevYear,
+        now.getMonth(),
+        Math.min(now.getDate(), maxDayInPrevMonth),
+        now.getHours(),
+        now.getMinutes(),
+        now.getSeconds(),
+      ).getTime() / 1000,
+    );
+    return {
+      range: {
+        preset: "custom",
+        customStartDate: prevYearStart,
+        customEndDate: Math.max(prevYearStart, prevYearEnd),
+        liveEndTime: false,
+      },
+      label: "较去年同期",
+    };
+  }
+
+  const prevEnd = startDate - 1;
+  const prevStart = prevEnd - Math.max(duration, 1);
+
+  const label =
+    selection.preset === "7d"
+      ? "较上 7 天"
+      : selection.preset === "30d"
+        ? "较上 30 天"
+        : selection.preset === "90d"
+          ? "较上 90 天"
+          : "较上周期";
+
+  return {
+    range: {
+      preset: "custom",
+      customStartDate: prevStart,
+      customEndDate: prevEnd,
+      liveEndTime: false,
+    },
+    label,
+  };
+}
+
+const VALID_PRESETS: ReadonlySet<string> = new Set([
+  ...PRESET_ORDER,
+  "custom",
+]);
+
+/** Safely deserialize a persisted `UsageRangeSelection` from localStorage. */
+export function parseStoredUsageRange(
+  raw: string | null | undefined,
+): UsageRangeSelection {
+  if (!raw) return { preset: "all" };
+  try {
+    const parsed = JSON.parse(raw) as Partial<UsageRangeSelection> | null;
+    if (!parsed || typeof parsed !== "object" || !parsed.preset) {
+      return { preset: "all" };
+    }
+    if (!VALID_PRESETS.has(parsed.preset)) {
+      return { preset: "all" };
+    }
+    if (parsed.preset !== "custom") {
+      return { preset: parsed.preset };
+    }
+    const start =
+      typeof parsed.customStartDate === "number" &&
+      Number.isFinite(parsed.customStartDate) &&
+      parsed.customStartDate > 0
+        ? Math.floor(parsed.customStartDate)
+        : undefined;
+    const end =
+      typeof parsed.customEndDate === "number" &&
+      Number.isFinite(parsed.customEndDate) &&
+      parsed.customEndDate > 0
+        ? Math.floor(parsed.customEndDate)
+        : undefined;
+    if (start == null) {
+      return { preset: "all" };
+    }
+    const liveEndTime = Boolean(parsed.liveEndTime);
+    if (!liveEndTime && (end == null || end < start)) {
+      return { preset: "all" };
+    }
+    return {
+      preset: "custom",
+      customStartDate: start,
+      customEndDate: liveEndTime ? undefined : end,
+      liveEndTime,
+    };
+  } catch {
+    return { preset: "all" };
+  }
+}

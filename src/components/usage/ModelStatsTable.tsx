@@ -251,8 +251,36 @@ export function ModelStatsTable({
 
       {/* Table */}
       {isLoading ? (
-        <div className="p-4">
-          <div className="h-[180px] animate-pulse rounded-lg bg-subtle" />
+        <div
+          aria-label="正在加载模型统计"
+          className="divide-y divide-border"
+        >
+          <div className="flex items-center gap-4 bg-subtle/75 px-4 py-2.5">
+            <span className="skeleton-block h-3.5 w-24 rounded" />
+            <span className="skeleton-block ml-auto h-3.5 w-12 rounded" />
+            <span className="skeleton-block h-3.5 w-12 rounded" />
+            <span className="skeleton-block h-3.5 w-14 rounded" />
+            <span className="skeleton-block h-3.5 w-12 rounded" />
+            <span className="skeleton-block h-3.5 w-12 rounded" />
+          </div>
+          {[68, 52, 60, 44, 56].map((widthPct, idx) => (
+            <div
+              key={idx}
+              className="flex h-10 items-center gap-4 px-4"
+            >
+              <div className="min-w-0 flex-1">
+                <span
+                  className="skeleton-block h-3.5 rounded"
+                  style={{ width: `${widthPct}%`, maxWidth: 220 }}
+                />
+              </div>
+              <span className="skeleton-block h-3.5 w-12 rounded" />
+              <span className="skeleton-block h-3.5 w-14 rounded" />
+              <span className="skeleton-block h-3.5 w-14 rounded" />
+              <span className="skeleton-block h-3.5 w-11 rounded" />
+              <span className="skeleton-block h-3.5 w-11 rounded" />
+            </div>
+          ))}
         </div>
       ) : (
         <div className="w-full overflow-x-auto">

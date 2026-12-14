@@ -1,6 +1,6 @@
 {
   "name": "token-heatmap",
-  "version": "0.1.0",
+  "version": "0.3.0",
   "private": true,
   "description": "Lightweight Windows desktop app for multi-agent AI token usage statistics and 53-week interactive heatmap.",
   "type": "module",

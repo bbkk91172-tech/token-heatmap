@@ -145,6 +145,75 @@
   animation: surface-fade-in 140ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
+/* Smooth chart view crossfade (heatmap <-> bar <-> curve) */
+@keyframes chart-stage-in {
+  from {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.chart-stage-enter {
+  animation: chart-stage-in 180ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* Staggered heatmap column entrance (total <= 380ms; backwards preserves hover:scale-110) */
+@keyframes heat-cell-in {
+  from {
+    opacity: 0;
+    transform: scale(0.84);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.heat-cell-enter {
+  animation: heat-cell-in 160ms cubic-bezier(0.16, 1, 0.3, 1)
+    var(--col-delay, 0ms) backwards;
+}
+
+/* Layout-matched shimmer skeletons */
+@keyframes skeleton-shimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+.skeleton-block {
+  display: block;
+  background-color: var(--bg-subtle);
+  background-image: linear-gradient(
+    90deg,
+    var(--bg-subtle) 0%,
+    color-mix(in srgb, var(--border-strong) 42%, var(--bg-subtle)) 50%,
+    var(--bg-subtle) 100%
+  );
+  background-size: 200% 100%;
+  animation: skeleton-shimmer 1.35s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-surface-in,
+  .chart-stage-enter,
+  .heat-cell-enter {
+    animation: none;
+  }
+
+  .skeleton-block {
+    animation: none;
+    background-image: none;
+  }
+}
+
 @layer utilities {
   .bg-app {
     background-color: var(--bg-app);
